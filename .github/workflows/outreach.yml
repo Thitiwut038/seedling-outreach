@@ -2,17 +2,28 @@ name: Seedling Monthly Outreach
 
 on:
   schedule:
-    # รันทุกวันที่ 5 และ 6 ของทุกเดือน เวลา 09:00 น. (เวลาไทย = 02:00 UTC)
+    # ส่งเมลหาโรงเรียน: ทุกวันที่ 5 และ 6 ของเดือน เวลา 09:00 น. (เวลาไทย = 02:00 UTC)
     - cron: '0 2 5,6 * *'
+    # ตรวจอีเมลตอบกลับ: ทุกวัน เวลา 10:17 น. (เวลาไทย = 03:17 UTC)
+    - cron: '17 3 * * *'
   workflow_dispatch: # กดรันเองได้ในหน้าเว็บ GitHub (ค่าเริ่มต้น = โหมดทดลอง ไม่ส่งเมลจริง)
     inputs:
       dry_run:
         description: 'โหมดทดลอง: ร่างอีเมลแล้วแสดงใน log เท่านั้น (ไม่ส่งจริง ไม่แก้ชีต) — เอาติ๊กออกถ้าต้องการส่งจริง'
         type: boolean
         default: true
+      test_email:
+        description: 'ส่งเมลทดสอบ 1 ฉบับไปที่อีเมลนี้แทนโรงเรียน (ไม่แก้ชีต) — เว้นว่างถ้าไม่ใช้'
+        type: string
+        default: ''
+      replies_only:
+        description: 'ตรวจอีเมลตอบกลับอย่างเดียว (ไม่ส่งเมลหาโรงเรียน)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: write # ใช้กันไม่ให้ GitHub ปิดรอบอัตโนมัติเมื่อ repo ไม่มีความเคลื่อนไหว 60 วัน
 
 # กันรันซ้อนกัน (เช่น กดรันเองระหว่างรอบอัตโนมัติ) ซึ่งจะทำให้ส่งเมลซ้ำ
 concurrency:
@@ -25,10 +36,10 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -40,6 +51,8 @@ jobs:
         env:
           # รอบอัตโนมัติ (schedule) = ส่งจริงเสมอ / กดรันเอง = ตามตัวเลือก dry_run
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          TEST_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.test_email || '' }}
+          REPLIES_ONLY: ${{ (github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.replies_only)) && 'true' || 'false' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
           SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
@@ -48,5 +61,15 @@ jobs:
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}  # ไม่บังคับ: ใช้เมื่อ SMTP_USER ไม่ใช่อีเมล
+          IMAP_HOST: ${{ secrets.IMAP_HOST }}        # ไม่บังคับ: ถ้าว่างจะเดาจาก SMTP_HOST
+          IMAP_PORT: ${{ secrets.IMAP_PORT }}        # ไม่บังคับ: ค่าเริ่มต้น 993
           REPORT_EMAIL: ${{ secrets.REPORT_EMAIL }}
         run: python outreach.py
+
+      - name: Keep scheduled runs enabled
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/outreach.yml/enable"
