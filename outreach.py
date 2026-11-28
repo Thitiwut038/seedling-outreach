@@ -4,6 +4,10 @@ import sys
 import json
 import time
 import smtplib
+import imaplib
+import email as email_lib
+from email import policy as email_policy
+from email.utils import parseaddr
 from datetime import datetime, timezone, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -36,6 +40,9 @@ DRY_RUN = _env_flag("DRY_RUN")
 TEST_EMAIL = (os.environ.get("TEST_EMAIL") or "").strip()
 if TEST_EMAIL:
     DRY_RUN = False
+
+# REPLIES_ONLY=true : ตรวจอีเมลตอบกลับอย่างเดียว (รันทุกวัน) ไม่ส่งเมลหาโรงเรียน
+REPLIES_ONLY = _env_flag("REPLIES_ONLY")
 
 MAX_EMAILS_PER_RUN = 1 if TEST_EMAIL else int(
     os.environ.get("MAX_EMAILS") or (3 if DRY_RUN else 15)
@@ -106,6 +113,225 @@ def clean_email(value):
 def sender_address():
     """ที่อยู่ผู้ส่ง: ใช้ SENDER_EMAIL ถ้ามี (กรณี SMTP_USER ไม่ใช่อีเมล เช่น SendGrid)"""
     return _env("SENDER_EMAIL") or _env("SMTP_USER")
+
+
+# --- ตรวจอีเมลตอบกลับ (IMAP) ---
+REPLY_LOOKBACK_DAYS = 14
+REPLY_MAX_MESSAGES = 300
+UNSUB_WORDS = ("ยกเลิกรับข่าวสาร", "ยกเลิกการรับข่าวสาร", "ไม่ประสงค์รับ", "unsubscribe")
+BOUNCE_SENDERS = ("mailer-daemon", "postmaster", "mail-daemon")
+BOUNCE_SUBJECT_RE = re.compile(
+    r"undeliver|delivery status notification|delivery failure|mail delivery failed|"
+    r"returned mail|failure notice|ส่งไม่สำเร็จ",
+    re.IGNORECASE,
+)
+AUTO_REPLY_SUBJECT_RE = re.compile(
+    r"automatic reply|auto.?reply|out of (the )?office|ตอบกลับอัตโนมัติ|ไม่อยู่ที่สำนักงาน",
+    re.IGNORECASE,
+)
+DSN_RCPT_RE = re.compile(r"(?:Final|Original)-Recipient:\s*rfc822;\s*<?([^\s>;]+)", re.IGNORECASE)
+QUOTE_HEADER_RE = re.compile(
+    r"^\s*(On .{0,200}wrote:|เมื่อ.{0,200}เขียนว่า|-{2,}\s*Original Message|_{5,}|"
+    r"From:\s|จาก:\s|ผู้ส่ง:\s)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_MONTHS_EN = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+# สถานะที่ห้ามเขียนทับเมื่อพบอีเมลตอบกลับ/ตีกลับ
+FINAL_STATUSES = {"booked", "จองแล้ว", "do not contact", "dnc", "ห้ามติดต่อ"}
+UNSUB_STATUSES = {"unsubscribed", "ยกเลิก", "ยกเลิกรับข่าวสาร"}
+
+
+def imap_host():
+    """IMAP_HOST ถ้าตั้งไว้ ไม่งั้นเดาจาก SMTP_HOST (smtp.xxx -> imap.xxx)"""
+    host = _env("IMAP_HOST")
+    if host:
+        return host
+    smtp = _env("SMTP_HOST")
+    if smtp.lower().startswith("smtp."):
+        return "imap." + smtp[5:]
+    return smtp
+
+
+def fetch_recent_messages():
+    """ดึงเมลใน INBOX ย้อนหลัง REPLY_LOOKBACK_DAYS วัน แบบอ่านอย่างเดียว
+    (ไม่ทำให้เมลกลายเป็น 'อ่านแล้ว')"""
+    host = imap_host()
+    port = int(_env("IMAP_PORT") or "993")
+    user = _env("IMAP_USER") or _env("SMTP_USER")
+    password = os.environ.get("IMAP_PASS") or os.environ.get("SMTP_PASS") or ""
+    since_day = NOW - timedelta(days=REPLY_LOOKBACK_DAYS)
+    since = f"{since_day.day:02d}-{_MONTHS_EN[since_day.month - 1]}-{since_day.year}"
+    try:
+        conn = imaplib.IMAP4_SSL(host, port, timeout=60)
+    except OSError as e:
+        raise RuntimeError(f"ต่อเซิร์ฟเวอร์อ่านเมล {host}:{port} ไม่ได้ (ตั้ง IMAP_HOST ให้ถูก): {e}")
+    try:
+        try:
+            conn.login(user, password)
+        except imaplib.IMAP4.error as e:
+            raise RuntimeError(f"ล็อกอินอ่านเมลไม่ผ่าน (เปิด IMAP หรือยัง?): {e}")
+        conn.select("INBOX", readonly=True)
+        typ, data = conn.search(None, "SINCE", since)
+        if typ != "OK":
+            raise RuntimeError(f"ค้นหาเมลไม่สำเร็จ: {data}")
+        messages = []
+        for num in data[0].split()[-REPLY_MAX_MESSAGES:]:
+            typ, parts = conn.fetch(num, "(BODY.PEEK[])")
+            raw = next((p[1] for p in parts if isinstance(p, tuple)), None)
+            if typ == "OK" and raw:
+                messages.append(raw)
+        return messages
+    finally:
+        try:
+            conn.logout()
+        except Exception:
+            pass
+
+
+def _message_text(msg):
+    try:
+        part = msg.get_body(preferencelist=("plain", "html"))
+        if part is None:
+            return ""
+        text = part.get_content()
+        if part.get_content_type() == "text/html":
+            text = re.sub(r"(?is)<(script|style).*?</\1>", " ", text)
+            text = re.sub(r"<br\s*/?>|</p>|</div>", "\n", text, flags=re.I)
+            text = re.sub(r"<[^>]+>", " ", text)
+        return text
+    except Exception:
+        return ""
+
+
+def _own_reply_text(text):
+    """ตัดส่วนที่อ้างอิง (quote) เมลเดิมของเราออก เหลือเฉพาะที่โรงเรียนเขียนเอง
+    สำคัญ: เมลเราเองมีคำว่า 'ยกเลิกรับข่าวสาร' อยู่ท้ายเมล ห้ามนับว่าเป็นคำขอยกเลิก"""
+    lines = [l for l in text.splitlines() if not l.lstrip().startswith(">")]
+    text = "\n".join(lines)
+    m = QUOTE_HEADER_RE.search(text)
+    if m:
+        text = text[: m.start()]
+    flat = re.sub(r"\s+", " ", text)
+    for own in (UNSUBSCRIBE_TEXT, PROMO_TEXT):
+        flat = flat.replace(re.sub(r"\s+", " ", own), " ")
+    # ตัดตั้งแต่ลายเซ็นของเราเป็นต้นไป (เมลเดิมที่แนบมาโดยไม่มีเครื่องหมาย quote)
+    sig = re.sub(r"\s+", " ", SIGNATURE_TEXT)[:40]
+    if sig in flat:
+        flat = flat[: flat.index(sig)]
+    return flat.strip()
+
+
+def classify_message(raw, known_emails):
+    """คืนค่า list ของ (อีเมลโรงเรียน, ประเภท, หัวข้อ, ข้อความย่อ)
+    ประเภท: bounced / unsubscribed / replied"""
+    msg = email_lib.message_from_bytes(raw, policy=email_policy.default)
+    sender = parseaddr(str(msg.get("From", "")))[1].lower()
+    subject = re.sub(r"\s+", " ", str(msg.get("Subject", ""))).strip()
+    local = sender.split("@")[0]
+
+    # 1) เมลตีกลับ
+    if local in BOUNCE_SENDERS or BOUNCE_SUBJECT_RE.search(subject):
+        raw_text = raw.decode("utf-8", "replace")
+        if re.search(r"Action:\s*delayed", raw_text, re.I) and not re.search(
+            r"Action:\s*failed", raw_text, re.I
+        ):
+            return []  # แค่ส่งช้า ยังไม่ใช่ตีกลับ
+        rcpts = {r.lower() for r in DSN_RCPT_RE.findall(raw_text)}
+        if not rcpts:
+            low = raw_text.lower()
+            rcpts = {e for e in known_emails if e in low}
+        return [(r, "bounced", subject, "") for r in rcpts if r in known_emails]
+
+    if sender not in known_emails:
+        return []
+
+    # 2) ตอบกลับอัตโนมัติ (ลาพัก/ไม่อยู่) -> ไม่นับ
+    auto = str(msg.get("Auto-Submitted", "no")).lower()
+    if (auto and auto != "no") or msg.get("X-Autoreply") or msg.get("X-Autorespond") \
+            or AUTO_REPLY_SUBJECT_RE.search(subject):
+        return []
+
+    own = _own_reply_text(_message_text(msg))
+    check = f"{subject} {own}".lower()
+    if any(w.lower() in check for w in UNSUB_WORDS):
+        return [(sender, "unsubscribed", subject, own[:300])]
+    return [(sender, "replied", subject, own[:300])]
+
+
+def process_replies(sheet, rows, status_col):
+    """อ่านเมลตอบกลับ แล้วอัปเดต Status ในชีต (และใน rows ที่อยู่ในหน่วยความจำ)
+    คืนค่า list ของ dict สำหรับใส่ในรายงาน"""
+    by_email = {}
+    for idx, row in rows:
+        if row["Email"]:
+            by_email.setdefault(row["Email"].lower(), []).append((idx, row))
+
+    found = {}
+    for raw in fetch_recent_messages():
+        try:
+            results = classify_message(raw, by_email)
+        except Exception as e:
+            print(f"[WARN] อ่านเมลฉบับหนึ่งไม่ได้: {e}")
+            continue
+        for addr, kind, subject, snippet in results:
+            # ถ้าเจอหลายฉบับ ให้ 'ยกเลิก' ชนะ 'ตอบกลับ'
+            rank = {"replied": 1, "bounced": 2, "unsubscribed": 3}
+            if addr not in found or rank[kind] > rank[found[addr][0]]:
+                found[addr] = (kind, subject, snippet)
+
+    changes, cell_updates = [], []
+    for addr, (kind, subject, snippet) in found.items():
+        for idx, row in by_email[addr]:
+            current = row["Status"].strip().lower()
+            if current in FINAL_STATUSES or current in UNSUB_STATUSES:
+                continue
+            if kind == "replied" and current in SKIP_STATUSES:
+                continue
+            if kind == "bounced" and current in SKIP_STATUSES:
+                continue
+            new_status = {"replied": "Replied", "bounced": "Bounced",
+                          "unsubscribed": "Unsubscribed"}[kind]
+            row["Status"] = new_status
+            cell_updates.append(
+                {"range": rowcol_to_a1(idx, status_col), "values": [[new_status]]}
+            )
+            changes.append({"row": idx, "school": row["School_Name"], "email": addr,
+                            "kind": kind, "subject": subject, "snippet": snippet})
+
+    if cell_updates and not DRY_RUN:
+        last = None
+        for attempt in range(1, 4):
+            try:
+                sheet.batch_update(cell_updates, value_input_option="RAW")
+                break
+            except Exception as e:
+                last = e
+                time.sleep(5 * attempt)
+        else:
+            raise SheetWriteError(f"บันทึกสถานะจากเมลตอบกลับไม่สำเร็จ: {last}")
+    for c in changes:
+        print(f"[REPLY] แถว {c['row']} {c['school']} <{c['email']}> -> {c['kind']}")
+    return changes
+
+
+def format_reply_changes(changes):
+    out = []
+    replied = [c for c in changes if c["kind"] == "replied"]
+    if replied:
+        out.append(f"🔔 โรงเรียนตอบกลับ ({len(replied)} แห่ง) — กรุณาตอบกลับด้วยตนเอง:")
+        for c in replied:
+            out.append(f"- {c['school']} <{c['email']}>\n  หัวข้อ: {c['subject']}\n"
+                       f"  ข้อความ: {c['snippet'] or '(ไม่มีข้อความ)'}")
+    unsub = [c for c in changes if c["kind"] == "unsubscribed"]
+    if unsub:
+        out.append(f"🚫 ขอยกเลิกรับข่าวสาร ({len(unsub)} แห่ง) — ตั้ง Status=Unsubscribed ให้แล้ว:")
+        out += [f"- {c['school']} <{c['email']}>" for c in unsub]
+    bounced = [c for c in changes if c["kind"] == "bounced"]
+    if bounced:
+        out.append(f"📭 เมลตีกลับ ({len(bounced)} แห่ง) — ตั้ง Status=Bounced ให้แล้ว "
+                   "ควรหาอีเมลใหม่ของโรงเรียนเหล่านี้:")
+        out += [f"- {c['school']} <{c['email']}>" for c in bounced]
+    return "\n".join(out)
 
 
 def check_config():
@@ -403,6 +629,9 @@ def main():
         print("=== DRY RUN: ไม่ส่งเมลจริง ไม่แก้ชีต ===")
     if TEST_EMAIL:
         print(f"=== TEST MODE: ส่ง 1 ฉบับไปที่ {TEST_EMAIL} เท่านั้น ไม่แก้ชีต ===")
+    if REPLIES_ONLY:
+        print("=== ตรวจอีเมลตอบกลับอย่างเดียว ===")
+    reply_changes = []
 
     try:
         check_config()
@@ -435,6 +664,20 @@ def main():
             row = {h: (raw[i].strip() if i < len(raw) else "") for h, i in col.items()}
             row["Email"] = clean_email(row["Email"])
             rows.append((idx, row))
+
+        # ตรวจเมลตอบกลับก่อนส่ง จะได้ไม่ส่งหาโรงเรียนที่เพิ่งขอยกเลิก
+        if not TEST_EMAIL:
+            try:
+                reply_changes = process_replies(sheet, rows, status_col)
+            except SheetWriteError:
+                raise
+            except Exception as e:
+                msg = f"ตรวจอีเมลตอบกลับไม่สำเร็จ: {e}"
+                if REPLIES_ONLY:
+                    raise RuntimeError(msg)
+                warnings.append(msg)
+        if REPLIES_ONLY:
+            rows = []
 
         # อีเมลที่ห้ามส่ง: ส่งไปแล้วเดือนนี้ หรือมีแถวไหนตั้งสถานะห้ามส่งไว้
         # (กันกรณีโรงเรียนเดียวกันอยู่หลายแถว)
@@ -533,20 +776,35 @@ def main():
 
     for w in warnings:
         print(f"[WARN] {w}")
-    if not sent_schools and not errors:
+    if not sent_schools and not errors and not REPLIES_ONLY:
         print("ไม่มีรายชื่อที่ต้องส่งในรอบนี้")
+    if REPLIES_ONLY and not reply_changes and not errors:
+        print("ไม่มีเมลตอบกลับใหม่")
 
     # --- ส่งอีเมลสรุปผล / แจ้งเตือน Error ---
     report_email = clean_email(_env("REPORT_EMAIL"))
-    if report_email and not DRY_RUN and not TEST_EMAIL and (sent_schools or errors or warnings):
-        report_subject = (
-            f"[Seedling Report] สรุปการส่งเมลประจำวันที่ {TODAY_STR} "
-            f"(สำเร็จ {len(sent_schools)} | พลาด {len(errors)})"
-        )
-        report_body = f"สรุปผลการส่งอีเมลอัตโนมัติวันที่ {TODAY_STR}\n\n"
-        report_body += f"✅ ส่งสำเร็จ ({len(sent_schools)} แห่ง):\n" + (
-            "\n".join(f"- {s}" for s in sent_schools) or "- ไม่มี"
-        )
+    if report_email and not DRY_RUN and not TEST_EMAIL and (
+        sent_schools or errors or warnings or reply_changes
+    ):
+        n_replied = sum(1 for c in reply_changes if c["kind"] == "replied")
+        if REPLIES_ONLY:
+            report_subject = f"[Seedling] อัปเดตเมลตอบกลับ {TODAY_STR}"
+            if n_replied:
+                report_subject = f"🔔 [Seedling] มีโรงเรียนตอบกลับ {n_replied} แห่ง ({TODAY_STR})"
+            if errors:
+                report_subject = f"❌ [Seedling] ตรวจเมลตอบกลับไม่สำเร็จ ({TODAY_STR})"
+            report_body = f"ผลการตรวจอีเมลตอบกลับวันที่ {TODAY_STR}\n"
+        else:
+            report_subject = (
+                f"[Seedling Report] สรุปการส่งเมลประจำวันที่ {TODAY_STR} "
+                f"(สำเร็จ {len(sent_schools)} | พลาด {len(errors)})"
+            )
+            report_body = f"สรุปผลการส่งอีเมลอัตโนมัติวันที่ {TODAY_STR}\n\n"
+            report_body += f"✅ ส่งสำเร็จ ({len(sent_schools)} แห่ง):\n" + (
+                "\n".join(f"- {s}" for s in sent_schools) or "- ไม่มี"
+            )
+        if reply_changes:
+            report_body += "\n\n" + format_reply_changes(reply_changes)
         if errors:
             report_body += f"\n\n❌ พบข้อผิดพลาด ({len(errors)} รายการ):\n" + "\n".join(
                 f"- {e}" for e in errors
