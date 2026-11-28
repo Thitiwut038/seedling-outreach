@@ -48,6 +48,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run outreach script
+        id: outreach
         env:
           # รอบอัตโนมัติ (schedule) = ส่งจริงเสมอ / กดรันเอง = ตามตัวเลือก dry_run
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
@@ -65,7 +66,24 @@ jobs:
           IMAP_HOST: ${{ secrets.IMAP_HOST }}        # ไม่บังคับ: ถ้าว่างจะเดาจาก SMTP_HOST
           IMAP_PORT: ${{ secrets.IMAP_PORT }}        # ไม่บังคับ: ค่าเริ่มต้น 993
           REPORT_EMAIL: ${{ secrets.REPORT_EMAIL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}  # ไม่บังคับ: แจ้งเตือนเข้า Telegram
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python outreach.py
+
+      # ถ้างานพังก่อนสคริปต์จะได้รายงาน (เช่น ติดตั้งไลบรารีไม่ได้) ให้แจ้งเข้า Telegram
+      - name: Notify Telegram on failure
+        # สคริปต์แจ้งข้อผิดพลาดของตัวเองแล้ว -> แจ้งเฉพาะกรณีพังก่อนถึงสคริปต์
+        if: failure() && steps.outreach.outcome != 'failure'
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_CHAT_ID" ] || exit 0
+          curl -sS --max-time 30 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --form-string "chat_id=${TELEGRAM_CHAT_ID}" \
+            --form-string "text=❌ [Seedling] ระบบส่งเมลทำงานล้มเหลว ดูรายละเอียด: ${RUN_URL}" > /dev/null
 
       - name: Keep scheduled runs enabled
         if: always()
