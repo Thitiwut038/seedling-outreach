@@ -2,6 +2,8 @@ import os
 import re
 import sys
 import json
+import urllib.parse
+import urllib.request
 import time
 import smtplib
 import imaplib
@@ -332,6 +334,58 @@ def format_reply_changes(changes):
                    "ควรหาอีเมลใหม่ของโรงเรียนเหล่านี้:")
         out += [f"- {c['school']} <{c['email']}>" for c in bounced]
     return "\n".join(out)
+
+
+# --- แจ้งเตือนผ่าน Telegram ---
+TELEGRAM_MAX_CHARS = 3900  # Telegram จำกัด 4096 ตัวอักษรต่อข้อความ
+
+
+def _telegram_api(method, params):
+    token = _env("TELEGRAM_BOT_TOKEN")
+    url = f"https://api.telegram.org/bot{token}/{method}"
+    data = urllib.parse.urlencode(params).encode()
+    try:
+        with urllib.request.urlopen(url, data=data, timeout=30) as resp:
+            out = json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:200]
+        raise RuntimeError(f"Telegram ตอบ {e.code}: {detail}") from None
+    if not out.get("ok"):
+        raise RuntimeError(f"Telegram ตอบผิดพลาด: {out.get('description')}")
+    return out["result"]
+
+
+def telegram_chat_id():
+    """ใช้ TELEGRAM_CHAT_ID ถ้าตั้งไว้ ไม่งั้นหาจากข้อความล่าสุดที่มีคนทักบอท
+    (Telegram เก็บไว้ให้แค่ 24 ชม. จึงควรนำเลขที่ได้ไปตั้งเป็น secret)"""
+    chat_id = _env("TELEGRAM_CHAT_ID")
+    if chat_id:
+        return chat_id
+    for upd in reversed(_telegram_api("getUpdates", {"limit": 100})):
+        chat = (upd.get("message") or upd.get("my_chat_member") or {}).get("chat") or {}
+        if chat.get("type") == "private" and chat.get("id"):
+            found = str(chat["id"])
+            print(f"[TELEGRAM] พบ chat ID {found} -> ตั้งเป็น secret TELEGRAM_CHAT_ID")
+            return found
+    raise RuntimeError(
+        "ยังไม่รู้ว่าจะส่ง Telegram ไปที่ไหน: ทักบอทใน Telegram 1 ครั้ง "
+        "หรือตั้ง secret TELEGRAM_CHAT_ID"
+    )
+
+
+def send_telegram(text):
+    """ส่งข้อความเข้า Telegram (ถ้าไม่ได้ตั้ง TELEGRAM_BOT_TOKEN จะข้ามไปเงียบๆ)
+    คืนค่า True ถ้าส่งแล้ว"""
+    if not _env("TELEGRAM_BOT_TOKEN"):
+        return False
+    if len(text) > TELEGRAM_MAX_CHARS:
+        text = text[:TELEGRAM_MAX_CHARS] + "\n… (ดูฉบับเต็มในอีเมลรายงาน)"
+    _telegram_api("sendMessage", {
+        "chat_id": telegram_chat_id(),
+        "text": text,
+        "disable_web_page_preview": "true",
+    })
+    return True
 
 
 def check_config():
@@ -757,6 +811,15 @@ def main():
             sent_schools.append(f"{school_name} ({email})")
             print(f"[OK] Sent to {school_name}" + (f" -> {TEST_EMAIL} (ทดสอบ)" if TEST_EMAIL else ""))
             if TEST_EMAIL:
+                try:
+                    if send_telegram(
+                        f"🧪 [Seedling] ทดสอบระบบ: ส่งเมลทดสอบ (ร่างสำหรับ {school_name}) "
+                        f"ไปที่ {TEST_EMAIL} แล้ว\nถ้าเห็นข้อความนี้ แปลว่าแจ้งเตือน Telegram ใช้งานได้ ✅"
+                    ):
+                        print("[OK] ส่งข้อความทดสอบเข้า Telegram แล้ว")
+                except Exception as e:
+                    errors.append(f"ส่ง Telegram ไม่สำเร็จ: {e}")
+                    print(f"[ERROR] ส่ง Telegram ไม่สำเร็จ: {e}")
                 break
 
             try:
@@ -783,7 +846,7 @@ def main():
 
     # --- ส่งอีเมลสรุปผล / แจ้งเตือน Error ---
     report_email = clean_email(_env("REPORT_EMAIL"))
-    if report_email and not DRY_RUN and not TEST_EMAIL and (
+    if not DRY_RUN and not TEST_EMAIL and (
         sent_schools or errors or warnings or reply_changes
     ):
         n_replied = sum(1 for c in reply_changes if c["kind"] == "replied")
@@ -813,11 +876,18 @@ def main():
             report_body += f"\n\n⚠️ ข้อสังเกต ({len(warnings)} รายการ):\n" + "\n".join(
                 f"- {w}" for w in warnings
             )
+        if report_email:
+            try:
+                send_email(report_email, report_subject, report_body, attach_pdf=False, is_report=True)
+            except Exception as e:
+                errors.append(f"ส่งอีเมลรายงานไม่สำเร็จ: {e}")
+                print(f"[ERROR] ส่งอีเมลรายงานไม่สำเร็จ: {e}")
         try:
-            send_email(report_email, report_subject, report_body, attach_pdf=False, is_report=True)
+            if send_telegram(f"{report_subject}\n\n{report_body}"):
+                print("[OK] ส่งแจ้งเตือนเข้า Telegram แล้ว")
         except Exception as e:
-            errors.append(f"ส่งอีเมลรายงานไม่สำเร็จ: {e}")
-            print(f"[ERROR] ส่งอีเมลรายงานไม่สำเร็จ: {e}")
+            errors.append(f"ส่ง Telegram ไม่สำเร็จ: {e}")
+            print(f"[ERROR] ส่ง Telegram ไม่สำเร็จ: {e}")
 
     # ให้ GitHub Actions แสดงสีแดงเมื่อมีข้อผิดพลาด (จะได้ไม่พังเงียบ)
     if errors:
