@@ -48,5 +48,6 @@ jobs:
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}  # ไม่บังคับ: ใช้เมื่อ SMTP_USER ไม่ใช่อีเมล
           REPORT_EMAIL: ${{ secrets.REPORT_EMAIL }}
         run: python outreach.py
