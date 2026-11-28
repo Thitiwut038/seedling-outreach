@@ -18,7 +18,7 @@ TODAY_STR = NOW.strftime("%Y-%m-%d")
 
 MAX_EMAILS_PER_RUN = 15
 DELAY_SECONDS = 240  # หน่วงเวลา 4 นาทีต่อฉบับ (กัน Spam)
-PDF_PATH = "company_profile.pdf"
+PDF_PATH = "company_profile.pdf.pdf"
 PDF_DISPLAY_NAME = "เกี่ยวกับ Seedling - ต้นกล้าสัมพันธ์.pdf"
 
 # --- เลือกธีมค่ายตามเดือน ---
