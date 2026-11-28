@@ -10,6 +10,10 @@ on:
         description: 'โหมดทดลอง: ร่างอีเมลแล้วแสดงใน log เท่านั้น (ไม่ส่งจริง ไม่แก้ชีต) — เอาติ๊กออกถ้าต้องการส่งจริง'
         type: boolean
         default: true
+      test_email:
+        description: 'ส่งเมลทดสอบ 1 ฉบับไปที่อีเมลนี้แทนโรงเรียน (ไม่แก้ชีต) — เว้นว่างถ้าไม่ใช้'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -40,6 +44,7 @@ jobs:
         env:
           # รอบอัตโนมัติ (schedule) = ส่งจริงเสมอ / กดรันเอง = ตามตัวเลือก dry_run
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          TEST_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.test_email || '' }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
           SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}

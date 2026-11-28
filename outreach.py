@@ -31,7 +31,15 @@ def _env_flag(name):
 #                ไม่ส่งเมลจริง ไม่แก้ชีต ไม่หน่วงเวลา
 DRY_RUN = _env_flag("DRY_RUN")
 
-MAX_EMAILS_PER_RUN = int(os.environ.get("MAX_EMAILS") or (3 if DRY_RUN else 15))
+# TEST_EMAIL=อีเมล : ร่างเมลจริงจากโรงเรียนแถวแรกที่ส่งได้ 1 ฉบับ แต่ส่งไปที่อีเมลนี้แทน
+#                    ไม่แก้ชีต ไม่ส่งรายงาน (ใช้ทดสอบว่า SMTP/Gemini/PDF ใช้งานได้)
+TEST_EMAIL = (os.environ.get("TEST_EMAIL") or "").strip()
+if TEST_EMAIL:
+    DRY_RUN = False
+
+MAX_EMAILS_PER_RUN = 1 if TEST_EMAIL else int(
+    os.environ.get("MAX_EMAILS") or (3 if DRY_RUN else 15)
+)
 DELAY_SECONDS = 240  # หน่วงเวลา 4 นาทีต่อฉบับ (กัน Spam)
 MAX_CONSECUTIVE_FAILURES = 3  # พลาดติดกันกี่ครั้งให้หยุดทั้งหมด (กันบัญชีเมลโดนล็อก)
 SMTP_TIMEOUT = 60
@@ -121,6 +129,8 @@ def check_config():
         problems.append(f"REPORT_EMAIL ไม่ถูกรูปแบบ ({report})")
     if not find_pdf():
         problems.append(f"ไม่พบไฟล์ PDF ({', '.join(PDF_CANDIDATES)})")
+    if TEST_EMAIL and not EMAIL_RE.match(TEST_EMAIL):
+        problems.append(f"TEST_EMAIL ไม่ถูกรูปแบบ ({TEST_EMAIL})")
     if problems:
         raise RuntimeError("ตั้งค่าไม่ครบ: " + "; ".join(problems))
 
@@ -391,6 +401,8 @@ def main():
 
     if DRY_RUN:
         print("=== DRY RUN: ไม่ส่งเมลจริง ไม่แก้ชีต ===")
+    if TEST_EMAIL:
+        print(f"=== TEST MODE: ส่ง 1 ฉบับไปที่ {TEST_EMAIL} เท่านั้น ไม่แก้ชีต ===")
 
     try:
         check_config()
@@ -469,7 +481,9 @@ def main():
                     wait = DELAY_SECONDS - (time.monotonic() - last_send_at)
                     if wait > 0:
                         time.sleep(wait)
-                send_email(email, subject, body, attach_pdf=True)
+                if TEST_EMAIL:
+                    subject = f"[ทดสอบ - ร่างสำหรับ {email}] {subject}"
+                send_email(TEST_EMAIL or email, subject, body, attach_pdf=True)
                 last_send_at = time.monotonic()
             except FatalSendError as e:
                 errors.append(f"หยุดการทำงาน: {e}")
@@ -498,7 +512,9 @@ def main():
 
             consecutive_failures = 0
             sent_schools.append(f"{school_name} ({email})")
-            print(f"[OK] Sent to {school_name}")
+            print(f"[OK] Sent to {school_name}" + (f" -> {TEST_EMAIL} (ทดสอบ)" if TEST_EMAIL else ""))
+            if TEST_EMAIL:
+                break
 
             try:
                 mark_sent(sheet, idx, status_col, date_col)
@@ -522,7 +538,7 @@ def main():
 
     # --- ส่งอีเมลสรุปผล / แจ้งเตือน Error ---
     report_email = clean_email(_env("REPORT_EMAIL"))
-    if report_email and not DRY_RUN and (sent_schools or errors or warnings):
+    if report_email and not DRY_RUN and not TEST_EMAIL and (sent_schools or errors or warnings):
         report_subject = (
             f"[Seedling Report] สรุปการส่งเมลประจำวันที่ {TODAY_STR} "
             f"(สำเร็จ {len(sent_schools)} | พลาด {len(errors)})"
