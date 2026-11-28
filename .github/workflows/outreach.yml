@@ -4,11 +4,25 @@ on:
   schedule:
     # รันทุกวันที่ 5 และ 6 ของทุกเดือน เวลา 09:00 น. (เวลาไทย = 02:00 UTC)
     - cron: '0 2 5,6 * *'
-  workflow_dispatch: # เพิ่มปุ่มให้กดรันทดสอบเองได้ตลอดเวลาในหน้าเว็บ GitHub
+  workflow_dispatch: # กดรันเองได้ในหน้าเว็บ GitHub (ค่าเริ่มต้น = โหมดทดลอง ไม่ส่งเมลจริง)
+    inputs:
+      dry_run:
+        description: 'โหมดทดลอง: ร่างอีเมลแล้วแสดงใน log เท่านั้น (ไม่ส่งจริง ไม่แก้ชีต) — เอาติ๊กออกถ้าต้องการส่งจริง'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# กันรันซ้อนกัน (เช่น กดรันเองระหว่างรอบอัตโนมัติ) ซึ่งจะทำให้ส่งเมลซ้ำ
+concurrency:
+  group: seedling-outreach
+  cancel-in-progress: false
 
 jobs:
   run-outreach:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -17,12 +31,16 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
 
       - name: Install dependencies
         run: pip install -r requirements.txt
 
       - name: Run outreach script
         env:
+          # รอบอัตโนมัติ (schedule) = ส่งจริงเสมอ / กดรันเอง = ตามตัวเลือก dry_run
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
           GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
           SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
