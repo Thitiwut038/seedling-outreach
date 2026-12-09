@@ -1,11 +1,13 @@
-name: Seedling Monthly Outreach
+name: Seedling Daily Outreach
 
 on:
-  schedule:
-    # ส่งเมลหาโรงเรียน: ทุกวันที่ 5 และ 6 ของเดือน เวลา 09:00 น. (เวลาไทย = 02:00 UTC)
-    - cron: '0 2 5,6 * *'
-    # ตรวจอีเมลตอบกลับ: ทุกวัน เวลา 10:17 น. (เวลาไทย = 03:17 UTC)
-    - cron: '17 3 * * *'
+  # --- ปิดตารางเวลาอัตโนมัติไว้ชั่วคราว (ช่วงทดสอบ) ---
+  # ตอนพร้อมใช้งานจริง ให้ลบเครื่องหมาย # ด้านล่างออกทั้งหมด
+  # schedule:
+  #   # ส่งเมลหาโรงเรียน: วันจันทร์–ศุกร์ เวลา 09:00 น. (เวลาไทย = 02:00 UTC)
+  #   - cron: '0 2 * * 1-5'
+  #   # ตรวจอีเมลตอบกลับ: ทุกวัน เวลา 10:17 น. (เวลาไทย = 03:17 UTC) รวมเสาร์-อาทิตย์
+  #   - cron: '17 3 * * *'
   workflow_dispatch: # กดรันเองได้ในหน้าเว็บ GitHub (ค่าเริ่มต้น = โหมดทดลอง ไม่ส่งเมลจริง)
     inputs:
       dry_run:
@@ -54,7 +56,10 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
           TEST_EMAIL: ${{ github.event_name == 'workflow_dispatch' && inputs.test_email || '' }}
           REPLIES_ONLY: ${{ (github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.replies_only)) && 'true' || 'false' }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          DAILY_LIMIT: '15'     # ส่งสูงสุดกี่ฉบับต่อรอบ (ปรับได้ไม่เกิน 20)
+          DELAY_SECONDS: '20'   # หน่วงเวลาระหว่างฉบับ (วินาที)
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}                          # ไม่บังคับ: ค่าเริ่มต้น gemini-2.5-flash
+          PDF_HAS_COURSE_SAMPLES: ${{ vars.PDF_HAS_COURSE_SAMPLES }}      # ไม่บังคับ: ตั้งเป็น true ถ้า PDF มีตัวอย่างหลักสูตรอยู่แล้ว
           GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
           SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
