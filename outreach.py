@@ -89,7 +89,7 @@ REQUIRED_COLUMNS = ["School_Name", "Email", "Status", "Sent_Date"]
 OPTIONAL_COLUMNS = ["Level", "Target_Camp", "Province", "Notes"]
 EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 # ตัวอักษรล่องหนที่มักติดมาตอนคัดลอกอีเมลจากเว็บ
-INVISIBLE_RE = re.compile("[​‌‍⁠﻿]")
+INVISIBLE_RE = re.compile("[]")
 # ข้อความเติมคำที่ AI ชอบใส่ไว้ เช่น [ชื่อผู้รับ], [Your Name], <ชื่อโรงเรียน>
 PLACEHOLDER_RE = re.compile(r"\[[^\]\n]{1,40}\]|<[^>\n]{1,40}>|\{[^}\n]{1,40}\}|X{3,}")
 
@@ -728,7 +728,7 @@ def send_email(to_email, subject, body, attach_pdf=True, is_report=False):
     msg["Message-ID"] = make_msgid(domain=from_addr.split("@")[-1])
     if not is_report:
         msg["Reply-To"] = from_addr
-        msg["List-Unsubscribe"] = f"<mailto:{from_addr}?subject=unsubscribe>"
+        # msg["List-Unsubscribe"] = f"<mailto:{from_addr}?subject=unsubscribe>"
     msg.attach(MIMEText(body, "plain", "utf-8"))
 
     if attach_pdf:
