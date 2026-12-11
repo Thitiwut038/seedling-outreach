@@ -728,7 +728,7 @@ def send_email(to_email, subject, body, attach_pdf=True, is_report=False):
     msg["Message-ID"] = make_msgid(domain=from_addr.split("@")[-1])
     if not is_report:
         msg["Reply-To"] = from_addr
-        # msg["List-Unsubscribe"] = f"<mailto:{from_addr}?subject=unsubscribe>"
+        msg["List-Unsubscribe"] = f"<mailto:{from_addr}?subject=unsubscribe>"
     msg.attach(MIMEText(body, "plain", "utf-8"))
 
     if attach_pdf:
