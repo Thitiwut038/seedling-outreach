@@ -89,7 +89,7 @@ REQUIRED_COLUMNS = ["School_Name", "Email", "Status", "Sent_Date"]
 OPTIONAL_COLUMNS = ["Level", "Target_Camp", "Province", "Notes"]
 EMAIL_RE = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 # ตัวอักษรล่องหนที่มักติดมาตอนคัดลอกอีเมลจากเว็บ
-INVISIBLE_RE = re.compile("[]")
+INVISIBLE_RE = re.compile(r"[\u200b-\u200d\ufeff\u2060\u00ad]")
 # ข้อความเติมคำที่ AI ชอบใส่ไว้ เช่น [ชื่อผู้รับ], [Your Name], <ชื่อโรงเรียน>
 PLACEHOLDER_RE = re.compile(r"\[[^\]\n]{1,40}\]|<[^>\n]{1,40}>|\{[^}\n]{1,40}\}|X{3,}")
 
