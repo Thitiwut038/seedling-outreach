@@ -48,13 +48,13 @@ def _int_env(name, default):
 #                ไม่ส่งเมลจริง ไม่แก้ชีต ไม่หน่วงเวลา
 DRY_RUN = _env_flag("DRY_RUN")
 
-# TEST_EMAIL=อีเมล : ร่างเมลจริงจากโรงเรียนแถวแรกที่ส่งได้ 1 ฉบับ แต่ส่งไปที่อีเมลนี้แทน
-#                    ไม่แก้ชีต ไม่ส่งรายงาน (ใช้ทดสอบว่า SMTP/Gemini/PDF ใช้งานได้)
+# TEST_EMAIL=อีเมล : ร่างเมลจริงจากแถวแรกที่ส่งได้ 1 ฉบับ แต่ส่งไปที่อีเมลนี้แทน
+#                    ไม่แก้ชีต ไม่ส่งรายงาน (ใช้ทดสอบว่า SMTP/Gemini/ลิงก์หรือ PDF ใช้งานได้)
 TEST_EMAIL = _env("TEST_EMAIL")
 if TEST_EMAIL:
     DRY_RUN = False
 
-# REPLIES_ONLY=true : ตรวจอีเมลตอบกลับอย่างเดียว (รันทุกวัน) ไม่ส่งเมลหาโรงเรียน
+# REPLIES_ONLY=true : ตรวจอีเมลตอบกลับอย่างเดียว (รันทุกวัน) ไม่ส่งเมลหาลูกค้า
 REPLIES_ONLY = _env_flag("REPLIES_ONLY")
 
 # DAILY_LIMIT : จำนวนอีเมลสูงสุดต่อรอบ (ค่าเริ่มต้น 15 ปรับได้ไม่เกิน 20)
@@ -70,13 +70,26 @@ MAX_CONSECUTIVE_FAILURES = 3  # พลาดติดกันกี่ครั
 MAX_ROW_ATTEMPTS = 3  # แถวที่ส่งพลาดครบกี่ครั้งแล้วให้ข้าม (กันแถวเสียวนกินโควตาทุกวัน)
 SMTP_TIMEOUT = 60
 
-# ไฟล์ PDF: แนบทุกไฟล์ .pdf ที่อยู่ใน root ของ repo (ไฟล์ company_profile มาก่อนเสมอ)
+# ลิงก์โบรชัวร์สำหรับเทศบาล / อปท. (ส่งเป็นลิงก์ ไม่แนบ PDF)
+MUNI_BROCHURE_URL = (
+    _env("MUNI_BROCHURE_URL")
+    or "https://drive.google.com/file/d/1E7bsM2mKjVwtIeV9JokO9_4WOmn6_Alb/view"
+)
+
+# ไฟล์ PDF สำหรับโรงเรียน: แนบทุกไฟล์ .pdf ที่อยู่ใน root ของ repo (ไฟล์ company_profile มาก่อนเสมอ)
 PROFILE_PDF_NAMES = ["company_profile.pdf.pdf", "company_profile.pdf"]
 PROFILE_DISPLAY_NAME = "เกี่ยวกับ Seedling - ต้นกล้าสัมพันธ์.pdf"
 SENDER_NAME = _env("SENDER_NAME") or "Seedling - ต้นกล้าสัมพันธ์"
 
 GEMINI_TIMEOUT_MS = 120_000  # กัน Gemini ค้างนานจนงานโดน GitHub ตัดทิ้ง
 GEMINI_GENERATE_ATTEMPTS = 3  # ร่างใหม่ได้กี่ครั้งถ้าผลลัพธ์ใช้ไม่ได้
+
+# คำสำคัญสำหรับตรวจจับว่าแถวนี้เป็น เทศบาล / อบต. / อปท. (ยกเว้นแถวที่ขึ้นต้นด้วย "โรงเรียน")
+MUNICIPALITY_KEYWORDS = (
+    "เทศบาล", "อบต", "องค์การบริหารส่วนตำบล",
+    "อบจ", "องค์การบริหารส่วนจังหวัด",
+    "กองการศึกษา", "สำนักการศึกษา", "อปท",
+)
 
 SKIP_STATUSES = {
     "replied", "booked", "unsubscribed",
@@ -98,6 +111,10 @@ PROMO_TEXT = (
     "✨ สิทธิพิเศษสำหรับสถานศึกษา: เพียงแจ้งข้อความว่า 'มาจากน้องกาย' "
     "เมื่อติดต่อสอบถามหรือขอใบเสนอราคา รับส่วนลดพิเศษทันที"
 )
+PROMO_TEXT_MUNI = (
+    "✨ สิทธิพิเศษสำหรับหน่วยงานและสถานศึกษาในสังกัด: เพียงแจ้งข้อความว่า 'มาจากน้องกาย' "
+    "เมื่อติดต่อสอบถามหรือขอใบเสนอราคา รับส่วนลดพิเศษทันที"
+)
 # ข้อความสิทธิพิเศษรุ่นเก่า (เมลที่เคยส่งไปแล้ว) ใช้ตัดออกตอนตรวจเมลตอบกลับ
 LEGACY_PROMO_TEXT = (
     "✨ สิทธิพิเศษสำหรับสถานศึกษา: เพียงแจ้งข้อความว่า 'มาจากน้องกาย' "
@@ -107,6 +124,7 @@ SIGNATURE_TEXT = (
     "ขอแสดงความนับถือ\n"
     "ทีมงาน Seedling – ต้นกล้าสัมพันธ์\n"
     "โทร: 082-885-0678 | LINE ID: 0833291216\n"
+    "แอดไลน์ (LINE OA): https://lin.ee/RY8sAYn\n"
     "Facebook: Seedling-ต้นกล้าสัมพันธ์ | TikTok: seedling_ต้นกล้ากลุ่มสัมพันธ์\n"
     "เว็บไซต์: https://seedling-th.com/"
 )
@@ -122,6 +140,15 @@ class SheetWriteError(Exception):
 
 class FatalSendError(Exception):
     """ปัญหาที่ส่งฉบับไหนก็ไม่ผ่าน (เช่น รหัสผ่าน SMTP ผิด) -> ต้องหยุดทันที"""
+
+
+def is_municipality(name):
+    """ตรวจว่าเป็น เทศบาล / อบต. / อบจ. / สำนักหรือกองการศึกษา หรือไม่
+    (ถ้าขึ้นต้นด้วย 'โรงเรียน' เช่น โรงเรียนเทศบาล 1 จะนับเป็นโรงเรียน ไม่ใช่สำนักงานเทศบาล)"""
+    text = str(name or "").strip()
+    if text.startswith("โรงเรียน"):
+        return False
+    return any(kw in text for kw in MUNICIPALITY_KEYWORDS)
 
 
 def clean_email(value):
@@ -225,7 +252,7 @@ def _message_text(msg):
 
 
 def _own_reply_text(text):
-    """ตัดส่วนที่อ้างอิง (quote) เมลเดิมของเราออก เหลือเฉพาะที่โรงเรียนเขียนเอง
+    """ตัดส่วนที่อ้างอิง (quote) เมลเดิมของเราออก เหลือเฉพาะที่ปลายทางเขียนเอง
     สำคัญ: เมลเราเองมีคำว่า 'ยกเลิกรับข่าวสาร' อยู่ท้ายเมล ห้ามนับว่าเป็นคำขอยกเลิก"""
     lines = [l for l in text.splitlines() if not l.lstrip().startswith(">")]
     text = "\n".join(lines)
@@ -233,7 +260,7 @@ def _own_reply_text(text):
     if m:
         text = text[: m.start()]
     flat = re.sub(r"\s+", " ", text)
-    for own in (UNSUBSCRIBE_TEXT, PROMO_TEXT, LEGACY_PROMO_TEXT):
+    for own in (UNSUBSCRIBE_TEXT, PROMO_TEXT, PROMO_TEXT_MUNI, LEGACY_PROMO_TEXT):
         flat = flat.replace(re.sub(r"\s+", " ", own), " ")
     # ตัดตั้งแต่ลายเซ็นของเราเป็นต้นไป (เมลเดิมที่แนบมาโดยไม่มีเครื่องหมาย quote)
     sig = re.sub(r"\s+", " ", SIGNATURE_TEXT)[:40]
@@ -243,7 +270,7 @@ def _own_reply_text(text):
 
 
 def classify_message(raw, known_emails):
-    """คืนค่า list ของ (อีเมลโรงเรียน, ประเภท, หัวข้อ, ข้อความย่อ)
+    """คืนค่า list ของ (อีเมลปลายทาง, ประเภท, หัวข้อ, ข้อความย่อ)
     ประเภท: bounced / unsubscribed / replied"""
     msg = email_lib.message_from_bytes(raw, policy=email_policy.default)
     sender = parseaddr(str(msg.get("From", "")))[1].lower()
@@ -339,7 +366,7 @@ def format_reply_changes(changes):
     out = []
     replied = [c for c in changes if c["kind"] == "replied"]
     if replied:
-        out.append(f"🔔 โรงเรียนตอบกลับ ({len(replied)} แห่ง) — กรุณาตอบกลับด้วยตนเอง:")
+        out.append(f"🔔 มีหน่วยงาน/โรงเรียนตอบกลับ ({len(replied)} แห่ง) — กรุณาตอบกลับด้วยตนเอง:")
         for c in replied:
             out.append(f"- {c['school']} <{c['email']}>\n  หัวข้อ: {c['subject']}\n"
                        f"  ข้อความ: {c['snippet'] or '(ไม่มีข้อความ)'}")
@@ -350,7 +377,7 @@ def format_reply_changes(changes):
     bounced = [c for c in changes if c["kind"] == "bounced"]
     if bounced:
         out.append(f"📭 เมลตีกลับ ({len(bounced)} แห่ง) — ตั้ง Status=Bounced ให้แล้ว "
-                   "ควรหาอีเมลใหม่ของโรงเรียนเหล่านี้:")
+                   "ควรหาอีเมลใหม่ของหน่วยงานเหล่านี้:")
         out += [f"- {c['school']} <{c['email']}>" for c in bounced]
     return "\n".join(out)
 
@@ -407,7 +434,7 @@ def send_telegram(text):
     return True
 
 
-# --- ไฟล์ PDF ที่แนบไปกับอีเมล ---
+# --- ไฟล์ PDF ที่แนบไปกับอีเมล (ใช้สำหรับแถวโรงเรียน) ---
 def find_pdfs():
     """ไฟล์ .pdf ทั้งหมดใน root ของ repo โดยไฟล์ company_profile มาก่อน"""
     found = sorted(
@@ -425,7 +452,7 @@ def pdf_display_name(path):
 
 
 def attachment_note():
-    """ข้อความที่บอกผู้รับว่าแนบอะไรไป (ไม่อ้างถึงไฟล์ที่ไม่ได้แนบจริง)"""
+    """ข้อความที่บอกผู้รับโรงเรียนว่าแนบอะไรไป (ไม่อ้างถึงไฟล์ที่ไม่ได้แนบจริง)"""
     if len(find_pdfs()) >= 2 or _env_flag("PDF_HAS_COURSE_SAMPLES"):
         return "ไฟล์ Company Profile และตัวอย่างหลักสูตร (PDF)"
     return "ไฟล์ Company Profile (PDF)"
@@ -451,7 +478,7 @@ def check_config():
     if report and not EMAIL_RE.match(clean_email(report)):
         problems.append(f"REPORT_EMAIL ไม่ถูกรูปแบบ ({report})")
     if not find_pdfs():
-        problems.append("ไม่พบไฟล์ .pdf ใน root ของ repo (เช่น company_profile.pdf)")
+        print("[WARN] ไม่พบไฟล์ .pdf ใน root ของ repo (จะส่งได้เฉพาะแถวเทศบาลที่ใช้ลิงก์)")
     if TEST_EMAIL and not EMAIL_RE.match(TEST_EMAIL):
         problems.append(f"TEST_EMAIL ไม่ถูกรูปแบบ ({TEST_EMAIL})")
     if problems:
@@ -518,8 +545,6 @@ def mark_sent(sheet, row_idx, status_col, date_col, notes_col=None, notes_value=
 
 
 # --- บันทึก Error ลงคอลัมน์ Notes ---
-# รูปแบบ: "ข้อความเดิมของคุณ | ERROR[จำนวนครั้ง] วันที่: สาเหตุสั้นๆ"
-# (ไม่เขียนทับโน้ตที่คุณพิมพ์เองไว้ แทนที่เฉพาะส่วน ERROR)
 ERROR_SEG_RE = re.compile(r"(?:\s*\|\s*)?ERROR\[(\d+)\].*$", re.DOTALL)
 
 
@@ -602,7 +627,6 @@ def call_gemini(prompt):
                     _dead_models.add(model)
                     break
                 if "API_KEY_INVALID" in msg or "PERMISSION_DENIED" in msg or "401" in msg:
-                    # คีย์ผิด ลองซ้ำก็ไม่ผ่าน
                     raise FatalSendError(f"GEMINI_API_KEY ใช้ไม่ได้: {e}")
                 if attempt < 3:
                     time.sleep(10 * attempt)
@@ -615,22 +639,31 @@ SUBJECT_RE = re.compile(
 )
 
 
-def clean_draft(subject, body, school_name):
+def clean_draft(subject, body, school_name, is_muni=False):
     """ทำความสะอาดและตรวจร่างอีเมลที่ AI เขียน (ใช้ร่วมกันทั้งแบบ JSON และข้อความล้วน)"""
     subject = str(subject or "")
     body = re.sub(r"\*\*|__", "", str(body or "")).strip()
 
     # ถ้าโมเดลเขียนส่วนท้ายมาเอง ให้ตัดทิ้ง (โค้ดจะต่อท้ายให้เอง)
-    for marker in ("ขอแสดงความนับถือ", "ด้วยความเคารพ", "สิทธิพิเศษสำหรับสถานศึกษา"):
+    for marker in (
+        "ขอแสดงความนับถือ",
+        "ด้วยความเคารพ",
+        "สิทธิพิเศษสำหรับสถานศึกษา",
+        "สิทธิพิเศษสำหรับหน่วยงาน",
+        "ดูเอกสารเสนอโครงการและโบรชัวร์",
+    ):
         idx = body.find(marker)
         if idx != -1:
             body = body[:idx]
-    body = body.rstrip(" ✨\n-—_*")
+    body = body.rstrip(" ✨📄\n-—_*")
     body = re.sub(r"\n{3,}", "\n\n", body)
 
     subject = re.sub(r"\s+", " ", re.sub(r"\*\*|__", "", subject)).strip(" \"'“”")[:150]
     if not subject:
-        subject = f"เสนอโครงการจัดค่ายและกิจกรรมพัฒนาผู้เรียนสำหรับ {school_name}"
+        if is_muni:
+            subject = f"เสนอโครงการค่ายพัฒนาผู้เรียนสำหรับโรงเรียนในสังกัด {school_name}"
+        else:
+            subject = f"เสนอโครงการจัดค่ายและกิจกรรมพัฒนาผู้เรียนสำหรับ {school_name}"
     if len(body) < 80:
         raise ValueError(f"เนื้อหาอีเมลสั้นผิดปกติ ({len(body)} ตัวอักษร)")
     for part in (subject, body):
@@ -640,7 +673,7 @@ def clean_draft(subject, body, school_name):
     return subject, body
 
 
-def parse_email_text(text, school_name):
+def parse_email_text(text, school_name, is_muni=False):
     """แยกหัวข้อ/เนื้อหาจากข้อความล้วนที่ Gemini ตอบ (สำรองเมื่อไม่ได้เป็น JSON)"""
     text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text.strip())
     lines = text.splitlines()
@@ -652,10 +685,10 @@ def parse_email_text(text, school_name):
             subject = m.group(1).strip()
             body_start = i + 1
             break
-    return clean_draft(subject, "\n".join(lines[body_start:]), school_name)
+    return clean_draft(subject, "\n".join(lines[body_start:]), school_name, is_muni=is_muni)
 
 
-def extract_draft(text, school_name):
+def extract_draft(text, school_name, is_muni=False):
     """อ่านผลจาก Gemini: ปกติเป็น JSON {"subject","body"} ถ้าไม่ใช่ให้ลองแบบข้อความล้วน"""
     cleaned = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text.strip())
     try:
@@ -666,15 +699,49 @@ def extract_draft(text, school_name):
         data = data[0]
     if isinstance(data, dict) and isinstance(data.get("subject"), str) \
             and isinstance(data.get("body"), str):
-        return clean_draft(data["subject"], data["body"], school_name)
-    return parse_email_text(text, school_name)
+        return clean_draft(data["subject"], data["body"], school_name, is_muni=is_muni)
+    return parse_email_text(text, school_name, is_muni=is_muni)
 
 
 # --- ให้ Gemini ร่างอีเมล ---
 def generate_email_content(school_name, level, province, target_camp):
     theme = get_monthly_theme(NOW.month)
+    is_muni = is_municipality(school_name)
 
-    prompt = f"""
+    if is_muni:
+        prompt = f"""
+คุณคือฝ่ายการตลาดของทีมงาน "Seedling – ต้นกล้าสัมพันธ์" ผู้จัดโครงการค่ายพัฒนาผู้เรียนและกิจกรรมเสริมทักษะสำหรับโรงเรียนในสังกัดเทศบาล (อปท.)
+ช่วยเขียนอีเมลภาษาไทยเพื่อเสนอโครงการจัดค่ายให้กับหน่วยงานต่อไปนี้:
+- ชื่อหน่วยงาน: {school_name}
+- ระดับกลุ่มเป้าหมาย: {level or "นักเรียนโรงเรียนในสังกัด (ปรับได้ตามระดับชั้น)"}
+- จังหวัด: {province or "ไม่ระบุ"}
+- ค่ายที่เหมาะสม: {target_camp or "ไม่ระบุ (แนะนำทั้ง 4 หมวดหลักสูตร หรือเน้นตามธีมประจำเดือน)"}
+- ธีมแนะนำประจำเดือนนี้: {theme}
+
+หลักสูตรค่ายแนะนำ 4 หมวดของทีมงาน:
+1. ค่ายความรู้บูรณาการ & ติวเข้มวิชาการ (วิทย์-คณิต, ภาษาอังกฤษ, O-NET แบบ Active Learning)
+2. ค่าย AI & Digital Literacy (ทักษะดิจิทัลยุคใหม่ ใช้ AI อย่างสร้างสรรค์ รู้เท่าทันสื่อ)
+3. ค่ายคุณธรรม จริยธรรม และทักษะชีวิต (Life Skills)
+4. ค่ายผู้นำนักเรียน & นันทนาการสร้างสรรค์ (Student Leadership, Walk Rally)
+
+เงื่อนไข:
+1. ภาษาไทยสุภาพ เป็นทางการแบบหนังสือราชการกึ่งประชาสัมพันธ์ กระชับ อ่านจบใน 1 นาที
+2. ขึ้นต้นให้เหมาะกับหน่วยงานราชการส่วนท้องถิ่น เช่น "เรียน ท่านนายกเทศมนตรี และผู้อำนวยการ{school_name}" (ปรับคำเรียกให้เป็นธรรมชาติตามชื่อหน่วยงาน ห้ามใช้คำว่า ผู้อำนวยการโรงเรียน)
+3. เน้นจุดเด่นที่ตอบโจทย์เทศบาลและโรงเรียนในสังกัด:
+   - ออกแบบหลักสูตรตรงตามตัวชี้วัดและยืดหยุ่นตามงบประมาณจริง (1 วัน ไป-กลับ ณ สถานศึกษา หรือ 2 วัน 1 คืน)
+   - เอกสารประกอบการจัดซื้อจัดจ้างครบตามระเบียบพัสดุ (เอกสารโครงการ วัตถุประสงค์ ตัวชี้วัด กำหนดการ และใบเสนอราคา) ช่วยลดภาระงานเอกสารเจ้าหน้าที่และคุณครู
+   - มีทีมช่างภาพเก็บภาพถ่ายและคลิปวิดีโอสรุปผลโครงการ พร้อมนำไปทำรายงานผลได้ทันที
+   - ทีมวิทยากรคนรุ่นใหม่ พลังบวก เข้าถึงง่าย
+4. ระบุในเนื้อหาว่าสามารถเปิดดูเอกสารเสนอโครงการและโบรชัวร์ฉบับเต็มได้จากลิงก์ด้านล่าง (ห้ามเขียนว่าแนบไฟล์ PDF)
+5. ห้ามแต่งข้อมูลที่ไม่ได้ให้ไว้ เช่น ราคา ผลงานที่ผ่านมา ชื่อหน่วยงานลูกค้าเดิม ตัวเลขสถิติ หรือวันที่
+6. เขียนเฉพาะเนื้อหาอีเมลเท่านั้น ห้ามใส่ลิงก์ คำลงท้าย ข้อมูลติดต่อ หรือข้อความสิทธิพิเศษ (ระบบจะเติมให้เอง)
+7. ห้ามเว้นช่องให้เติมเอง เช่น [ชื่อผู้รับ] หรือ <ชื่อ>
+8. ห้ามใช้ Markdown หรือ HTML ใช้ข้อความธรรมดาที่แบ่งย่อหน้าสวยงาม
+
+ตอบกลับเป็น JSON เท่านั้น มีเฉพาะสองคีย์นี้: {{"subject": "หัวข้ออีเมล 1 บรรทัด", "body": "เนื้อหาอีเมล"}}
+"""
+    else:
+        prompt = f"""
 คุณคือฝ่ายการตลาดของทีมงาน "Seedling – ต้นกล้าสัมพันธ์" ผู้จัดค่ายและกิจกรรมพัฒนาผู้เรียนสำหรับโรงเรียน
 ช่วยเขียนอีเมลภาษาไทยเพื่อแนะนำโครงการจัดค่ายให้กับโรงเรียนต่อไปนี้:
 - ชื่อโรงเรียน: {school_name}
@@ -696,19 +763,24 @@ def generate_email_content(school_name, level, province, target_camp):
 
 ตอบกลับเป็น JSON เท่านั้น มีเฉพาะสองคีย์นี้: {{"subject": "หัวข้ออีเมล 1 บรรทัด", "body": "เนื้อหาอีเมล"}}
 """
+
     last = None
     for attempt in range(1, GEMINI_GENERATE_ATTEMPTS + 1):
         text = call_gemini(prompt)
         try:
-            subject, body = extract_draft(text, school_name)
+            subject, body = extract_draft(text, school_name, is_muni=is_muni)
             break
         except ValueError as e:
             last = e
             print(f"[WARN] ร่างอีเมลของ {school_name} ใช้ไม่ได้ (ครั้งที่ {attempt}): {e}")
     else:
         raise ValueError(f"ร่างอีเมลไม่ผ่านหลังลอง {GEMINI_GENERATE_ATTEMPTS} ครั้ง: {last}")
-    # ก่อนลงชื่อต้องมีข้อความสิทธิพิเศษ แล้วตามด้วยช่องทางติดต่อ (โค้ดต่อท้ายให้เสมอ)
-    full_body = f"{body}\n\n{PROMO_TEXT}\n\n{SIGNATURE_TEXT}\n\n{UNSUBSCRIBE_TEXT}"
+
+    if is_muni:
+        link_block = f"📄 ดูเอกสารเสนอโครงการและโบรชัวร์ฉบับเต็มได้ที่:\n{MUNI_BROCHURE_URL}"
+        full_body = f"{body}\n\n{link_block}\n\n{PROMO_TEXT_MUNI}\n\n{SIGNATURE_TEXT}\n\n{UNSUBSCRIBE_TEXT}"
+    else:
+        full_body = f"{body}\n\n{PROMO_TEXT}\n\n{SIGNATURE_TEXT}\n\n{UNSUBSCRIBE_TEXT}"
     return subject, full_body
 
 
@@ -734,7 +806,7 @@ def send_email(to_email, subject, body, attach_pdf=True, is_report=False):
     if attach_pdf:
         pdfs = find_pdfs()
         if not pdfs:
-            # ไม่ส่งเมลที่บอกว่า "แนบไฟล์" แต่ไม่มีไฟล์จริง
+            # ไม่ส่งเมลโรงเรียนที่บอกว่า "แนบไฟล์" แต่ไม่มีไฟล์จริง
             raise FileNotFoundError("ไม่พบไฟล์ .pdf ใน root ของ repo")
         for path in pdfs:
             with open(path, "rb") as f:
@@ -756,7 +828,6 @@ def send_email(to_email, subject, body, attach_pdf=True, is_report=False):
                 server.login(smtp_user, smtp_pass)
                 server.send_message(msg, from_addr=from_addr, to_addrs=[to_email])
     except smtplib.SMTPAuthenticationError as e:
-        # รหัสผ่านผิด: ลองต่อจะโดนล็อกบัญชี -> หยุดทั้งหมด
         raise FatalSendError(f"ล็อกอิน SMTP ไม่ผ่าน (ตรวจ SMTP_USER/SMTP_PASS): {e}")
     except smtplib.SMTPSenderRefused as e:
         raise FatalSendError(f"เซิร์ฟเวอร์ปฏิเสธผู้ส่ง {from_addr} (อาจโดนจำกัดโควตา): {e}")
@@ -767,7 +838,7 @@ def main():
     sent_schools = []
     errors = []
     warnings = []
-    stuck = []  # แถวที่พลาดครบ MAX_ROW_ATTEMPTS ครั้งแล้ว (แสดงในรายงานเมื่อมีรายงานอยู่แล้ว)
+    stuck = []
     consecutive_failures = 0
     last_send_at = None
 
@@ -779,7 +850,7 @@ def main():
         print("=== ตรวจอีเมลตอบกลับอย่างเดียว ===")
     else:
         print(f"ส่งสูงสุด {MAX_EMAILS_PER_RUN} ฉบับ หน่วง {DELAY_SECONDS} วินาที/ฉบับ "
-              "เฉพาะแถวที่ Status = Pending")
+              "เฉพาะแถวที่ Status = Pending (เทศบาล: ลิงก์โบรชัวร์ | โรงเรียน: แนบ PDF เดิม)")
     reply_changes = []
 
     try:
@@ -789,7 +860,6 @@ def main():
         if not values:
             raise RuntimeError("ชีต Leads ว่างเปล่า")
 
-        # จับคู่หัวคอลัมน์แบบไม่สนตัวพิมพ์เล็ก/ใหญ่และช่องว่าง (เช่น "email", "Sent Date")
         def norm(h):
             return re.sub(r"[\s_]+", "", INVISIBLE_RE.sub("", h)).lower()
 
@@ -817,7 +887,6 @@ def main():
             row["Email"] = clean_email(row["Email"])
             rows.append((idx, row))
 
-        # ตรวจเมลตอบกลับก่อนส่ง จะได้ไม่ส่งหาโรงเรียนที่เพิ่งขอยกเลิก
         if not TEST_EMAIL:
             try:
                 reply_changes = process_replies(sheet, rows, status_col)
@@ -831,8 +900,6 @@ def main():
         if REPLIES_ONLY:
             rows = []
 
-        # อีเมลที่ห้ามส่ง: อีเมลที่อยู่ในแถวที่ Status ไม่ใช่ Pending (Sent, Replied, ...)
-        # กันกรณีโรงเรียนเดียวกันอยู่หลายแถว แล้วแถวหนึ่งส่งไปแล้ว
         blocked = set()
         for _, row in rows:
             key = row["Email"].lower()
@@ -843,7 +910,6 @@ def main():
             if len(sent_schools) >= MAX_EMAILS_PER_RUN:
                 break
 
-            # ส่งเฉพาะแถวที่ Status = Pending (ข้าม Sent, Need_Email และสถานะอื่นทั้งหมด)
             if row["Status"].strip().lower() != "pending":
                 continue
 
@@ -861,12 +927,14 @@ def main():
                 warnings.append(f"แถว {idx} {school_name}: อีเมลไม่ถูกรูปแบบ ({email})")
                 continue
             if not school_name:
-                warnings.append(f"แถว {idx}: ไม่มีชื่อโรงเรียน ข้ามไป ({email})")
+                warnings.append(f"แถว {idx}: ไม่มีชื่อหน่วยงาน/โรงเรียน ข้ามไป ({email})")
                 continue
             if note_attempts(notes) >= MAX_ROW_ATTEMPTS:
                 stuck.append(f"แถว {idx} {school_name} <{email}>: {notes[-120:]}")
                 continue
             blocked.add(key)
+
+            is_muni = is_municipality(school_name)
 
             try:
                 subject, body = generate_email_content(
@@ -876,27 +944,27 @@ def main():
                     row.get("Target_Camp", ""),
                 )
                 if DRY_RUN:
-                    print(f"\n--- [DRY RUN] แถว {idx} {school_name} <{email}> ---")
+                    tag = "เทศบาล/อปท. (ลิงก์โบรชัวร์)" if is_muni else "โรงเรียน (แนบ PDF เดิม)"
+                    print(f"\n--- [DRY RUN | {tag}] แถว {idx} {school_name} <{email}> ---")
                     print(f"SUBJECT: {subject}\n\n{body}\n")
                     sent_schools.append(f"[DRY RUN] {school_name} ({email})")
                     consecutive_failures = 0
                     continue
 
-                # หน่วงเวลาระหว่างฉบับ (นับจากฉบับก่อนหน้า ไม่ต้องรอหลังฉบับสุดท้าย)
                 if last_send_at is not None:
                     wait = DELAY_SECONDS - (time.monotonic() - last_send_at)
                     if wait > 0:
                         time.sleep(wait)
                 if TEST_EMAIL:
                     subject = f"[ทดสอบ - ร่างสำหรับ {email}] {subject}"
-                send_email(TEST_EMAIL or email, subject, body, attach_pdf=True)
+                # เทศบาลส่งเป็นลิงก์ (ไม่แนบ PDF) | โรงเรียนแนบ PDF เดิม
+                send_email(TEST_EMAIL or email, subject, body, attach_pdf=(not is_muni))
                 last_send_at = time.monotonic()
             except FatalSendError as e:
                 errors.append(f"หยุดการทำงาน: {e}")
                 print(f"[FATAL] {e}")
                 break
             except smtplib.SMTPRecipientsRefused as e:
-                # ปัญหาที่อีเมลปลายทางเอง ไม่ใช่ระบบ -> ไม่นับเป็นพลาดติดกัน
                 last_send_at = time.monotonic()
                 warnings.append(
                     f"แถว {idx} {school_name}: เซิร์ฟเวอร์ปฏิเสธอีเมล {email} "
@@ -941,7 +1009,6 @@ def main():
                     note_without_error(notes) if had_error_note else None,
                 )
             except SheetWriteError as e:
-                # ส่งไปแล้วแต่บันทึกไม่ได้ -> หยุดทันที ไม่ให้ส่งซ้ำ
                 errors.append(
                     f"ส่งเมลถึง {school_name} ({email}) แล้ว แต่บันทึกลงชีตไม่สำเร็จ: {e} "
                     f"-> กรุณาตั้ง Status=Sent, Sent_Date={TODAY_STR} ที่แถว {idx} ด้วยตนเอง "
@@ -971,7 +1038,7 @@ def main():
         if REPLIES_ONLY:
             report_subject = f"[Seedling] อัปเดตเมลตอบกลับ {TODAY_STR}"
             if n_replied:
-                report_subject = f"🔔 [Seedling] มีโรงเรียนตอบกลับ {n_replied} แห่ง ({TODAY_STR})"
+                report_subject = f"🔔 [Seedling] มีหน่วยงาน/โรงเรียนตอบกลับ {n_replied} แห่ง ({TODAY_STR})"
             if errors:
                 report_subject = f"❌ [Seedling] ตรวจเมลตอบกลับไม่สำเร็จ ({TODAY_STR})"
             report_body = f"ผลการตรวจอีเมลตอบกลับวันที่ {TODAY_STR}\n"
@@ -1013,7 +1080,6 @@ def main():
             errors.append(f"ส่ง Telegram ไม่สำเร็จ: {e}")
             print(f"[ERROR] ส่ง Telegram ไม่สำเร็จ: {e}")
 
-    # ให้ GitHub Actions แสดงสีแดงเมื่อมีข้อผิดพลาด (จะได้ไม่พังเงียบ)
     if errors:
         print(f"\nสรุป: ส่งสำเร็จ {len(sent_schools)} | ข้อผิดพลาด {len(errors)}")
         for e in errors:
